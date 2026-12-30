@@ -15,7 +15,6 @@ import { mapApiDoctor } from "../utils/mapDoctor";
 
 const pageSize = 12;
 
-// The filter key remounts only the results, resetting pagination synchronously.
 function DoctorResults({ doctors }: { doctors: Doctor[] }) {
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const visibleDoctors = doctors.slice(0, visibleCount);

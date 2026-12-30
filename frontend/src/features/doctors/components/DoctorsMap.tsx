@@ -29,7 +29,6 @@ export function DoctorsMap({ doctors }: { doctors: Doctor[] }) {
   );
   const selectedDoctor = doctors.find((doctor) => doctor._id === selectedId);
 
-  // Clear selection immediately when the shared filter removes that doctor.
   if (selectedId !== null && !selectedDoctor) setSelectedId(null);
   if (activePractice !== null && practiceDoctors.length === 0)
     setActivePractice(null);
@@ -131,8 +130,6 @@ export function DoctorsMap({ doctors }: { doctors: Doctor[] }) {
       button.type = "button";
       button.className =
         "group flex size-11 items-end justify-center rounded-lg bg-transparent text-primary data-[selected=true]:text-brand-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
-      // Static SVG geometry: its bottom tip is anchored to the practice coordinates.
-      // A transparent 44px button retains a usable touch target around the compact pin.
       button.innerHTML =
         '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="38" viewBox="0 0 30 38" aria-hidden="true" class="drop-shadow-sm group-data-[selected=true]:drop-shadow-md"><path d="M15 37C12 32 1 22 1 15a14 14 0 0 1 28 0c0 7-11 17-14 22Z" fill="currentColor" stroke="white" stroke-width="1.5" stroke-linejoin="round"/><circle cx="15" cy="15" r="5" fill="white"/></svg>';
       if (group.length > 1) {
@@ -154,8 +151,6 @@ export function DoctorsMap({ doctors }: { doctors: Doctor[] }) {
       const selectDoctor = () => {
         setSelectedId(group.length === 1 ? group[0]._id : null);
         setActivePractice(group.length > 1 ? practiceKey : null);
-        // Keep the chosen marker above the preview without changing zoom.
-        // Specialty filtering never changes the camera; city changes use flyTo.
         const height = map.getContainer().clientHeight;
         const markerY = height < 500 ? 56 : 120;
         map.easeTo({
