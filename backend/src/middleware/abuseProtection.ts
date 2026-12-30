@@ -87,3 +87,10 @@ export const avatarRateLimit = rateLimit([
   { key: ipKey, limit: 20, windowMs: 15 * minute },
   { key: (_req, res) => res.locals.userId, limit: 5, windowMs: 15 * minute },
 ]);
+
+// Counts authenticated attempts, including failures. Process-local, like the
+// existing limiters: multiple instances require a shared store for these caps.
+export const chatRateLimit = rateLimit([
+  { key: (_req, res) => res.locals.userId, limit: 6, windowMs: minute },
+  { key: (_req, res) => res.locals.userId, limit: 30, windowMs: 60 * minute },
+]);

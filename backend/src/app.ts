@@ -7,6 +7,7 @@ import doctorRoutes from "./routes/doctorRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import appointmentRoutes from "./routes/appointmentRoutes.js";
+import chatRoutes from "./routes/chatRoutes.js";
 
 import notificationRoutes from "./routes/notificationRoutes.js";
 import { serveFrontend } from "./middleware/frontendAssets.js";
@@ -32,6 +33,7 @@ app.set(
   env.TRUSTED_PROXY_CIDRS.length ? env.TRUSTED_PROXY_CIDRS : false,
 );
 app.use(cors({ origin: env.FRONTEND_URL, credentials: true }));
+app.use("/api/chat", chatRoutes);
 app.use(express.json());
 app.use("/api", healthRoutes);
 app.use("/api/doctors", doctorRoutes);

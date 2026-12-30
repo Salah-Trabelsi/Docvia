@@ -81,6 +81,7 @@ export interface BookedAppointment {
 export async function bookAppointment(input: BookingInput) {
   const { data } = await api.post<BookedAppointment>("/appointments", input, {
     withCredentials: true,
+    validateStatus: (status) => status === 201,
   });
   return data;
 }
