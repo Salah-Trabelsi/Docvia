@@ -38,6 +38,21 @@ const envSchema = z
     PORT: z.string().default("3000"),
     MONGODB_URI: z.string().min(1),
     FRONTEND_URL: z.string().url(),
+    DOCVIA_AI_API_URL: z
+      .string()
+      .url()
+      .default("http://localhost:8000")
+      .refine((value) => {
+        const url = new URL(value);
+        return (
+          ["http:", "https:"].includes(url.protocol) &&
+          !url.username &&
+          !url.password &&
+          !url.search &&
+          !url.hash
+        );
+      }, "Use an HTTP(S) service URL without credentials, query or fragment."),
+    DOCVIA_AI_CHAT_SERVICE_TOKEN: z.string().trim().default(""),
     JWT_SECRET: z
       .string()
       .min(32, "JWT_SECRET must contain at least 32 characters"),
