@@ -28,14 +28,14 @@ def endpoint(monkeypatch):
     app = FastAPI()
     app.include_router(api.router)
 
-    def request(method, path, **kwargs):
+    def request(method, path, *, token="synthetic-test-token", **kwargs):
         async def send():
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
                 return await client.request(
                     method, path,
-                    headers={"X-Docvia-Service-Token": "synthetic-test-token"},
+                    headers={"X-Docvia-Service-Token": token} if token is not None else {},
                     **kwargs,
                 )
         return asyncio.run(send())
@@ -43,9 +43,11 @@ def endpoint(monkeypatch):
     return request, respond, settings
 
 
+@pytest.mark.parametrize("environment", ["development", "production"])
 @pytest.mark.parametrize("history", [None, [{"role": "user", "content": "Hello"}]])
-def test_chat_returns_message_and_structured_results(endpoint, history):
-    request, respond, _ = endpoint
+def test_chat_returns_message_and_structured_results(endpoint, environment, history):
+    request, respond, settings = endpoint
+    settings.environment = environment
     expected = ChatResponse(
         message="No matching demo doctors were found.",
         searches=[DoctorSearchResponse(doctors=[], total_matches=0, returned_count=0)],
@@ -83,12 +85,33 @@ def test_chat_service_error_returns_safe_503(endpoint):
     assert response.headers["Cache-Control"] == "no-store"
 
 
-@pytest.mark.parametrize("environment", ["production", "staging"])
-def test_chat_is_disabled_outside_development_and_health_stays_available(endpoint, environment):
+@pytest.mark.parametrize("environment", ["development", "production"])
+@pytest.mark.parametrize("token", [None, "incorrect-test-token"])
+def test_chat_rejects_missing_or_incorrect_token(endpoint, environment, token):
     request, respond, settings = endpoint
     settings.environment = environment
+    response = request("POST", "/chat", token=token, json={"message": "Hello"})
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Unauthorized."}
+    respond.assert_not_awaited()
+
+
+@pytest.mark.parametrize("environment", ["development", "production"])
+def test_chat_requires_configured_service_token(endpoint, environment):
+    request, respond, settings = endpoint
+    settings.environment = environment
+    settings.chat_service_token = None
+    response = request("POST", "/chat", json={"message": "Hello"})
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Assistant is unavailable."}
+    respond.assert_not_awaited()
+
+
+def test_chat_is_disabled_in_staging_and_health_stays_available(endpoint):
+    request, respond, settings = endpoint
+    settings.environment = "staging"
     assert request("POST", "/chat", json={"message": "Hello"}).status_code == 404
-    health = request("GET", "/health")
+    health = request("GET", "/health", token=None)
     assert health.status_code == 200
     assert health.json() == {"status": "ok"}
     respond.assert_not_awaited()

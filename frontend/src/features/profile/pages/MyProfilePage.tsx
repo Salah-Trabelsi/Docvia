@@ -14,7 +14,7 @@ export function MyProfilePage() {
     <div className="min-w-0 space-y-5">
       <section
         aria-labelledby="my-profile-heading"
-        className="relative isolate flex min-h-36 items-center overflow-hidden rounded-xl bg-accent/50 px-5 pt-5 pb-28 sm:px-7 sm:py-6 lg:px-9"
+        className="relative isolate flex min-h-36 items-center overflow-hidden rounded-xl bg-accent/50 px-5 pt-5 pb-28 max-[381px]:pb-[30vw] sm:px-7 sm:py-6 lg:px-9"
       >
         <svg
           aria-hidden="true"
@@ -68,7 +68,7 @@ export function MyProfilePage() {
           focusable="false"
           viewBox="1900 30 1390 404"
           preserveAspectRatio="xMaxYMax meet"
-          className="pointer-events-none absolute right-0 bottom-0 -z-10 h-28 w-full [mask-image:linear-gradient(to_bottom,transparent,black_12%)] sm:hidden"
+          className="pointer-events-none absolute right-0 bottom-0 -z-10 h-28 w-full [mask-image:linear-gradient(to_bottom,transparent,black_12%)] max-[381px]:h-auto max-[381px]:[mask-image:linear-gradient(to_bottom,transparent,black_4%)] sm:hidden"
         >
           <image
             href={`${import.meta.env.BASE_URL}images/banners/docvia-myprofile-banner.png`}

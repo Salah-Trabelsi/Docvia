@@ -9,14 +9,13 @@ import {
 import { useIsMutating } from "@tanstack/react-query";
 import {
   Broom,
-  CalendarDays,
-  FileText,
-  Info,
+  Calendar,
+  CalendarCheck,
   LoaderCircle,
   Search,
   Send,
   Sparkles,
-  UserRound,
+  User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -38,12 +37,26 @@ import type { StoredChatMessage } from "../utils/chatStorage";
 import "./assistant-scroll.css";
 
 const suggestions = [
-  { icon: Search, text: "Find a cardiologist in Baden-Baden" },
-  { icon: CalendarDays, text: "Show available appointment slots" },
-  { icon: Info, text: "What are the services offered?" },
-  { icon: UserRound, text: "Tell me about a specific doctor" },
-  { icon: CalendarDays, text: "Help me book an appointment" },
-  { icon: FileText, text: "General health information" },
+  {
+    icon: Search,
+    text: "Finde einen Hausarzt in meiner Nähe",
+    message: "Ich suche einen Hausarzt in meiner Nähe. Kannst du mir helfen?",
+  },
+  {
+    icon: Calendar,
+    text: "Zeige mir freie Termine",
+    message: "Ich möchte wissen, welche Termine verfügbar sind.",
+  },
+  {
+    icon: User,
+    text: "Erzähl mir mehr über einen Arzt",
+    message: "Ich möchte mehr über einen Arzt erfahren.",
+  },
+  {
+    icon: CalendarCheck,
+    text: "Hilf mir, einen Termin zu buchen",
+    message: "Ich möchte einen Arzttermin buchen. Kannst du mir helfen?",
+  },
 ];
 
 type Message = StoredChatMessage & {
@@ -125,7 +138,7 @@ function AssistantConversation({ accountId }: { accountId: string }) {
     (message) =>
       message.role === "assistant" && message.booking_proposals?.length,
   );
-  const language = chatLanguage(messages);
+  const language = messages.length === 0 ? "de" : chatLanguage(messages);
   const de = language === "de";
   const [isPending, setIsPending] = useState(false);
   const bookingPending =
@@ -143,6 +156,37 @@ function AssistantConversation({ accountId }: { accountId: string }) {
   );
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
+  const assistantRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const section = assistantRef.current;
+    if (!viewport || !section) return;
+
+    // Some mobile keyboards shrink only the visual viewport, leaving 100dvh unchanged.
+    const updateOverlap = () => {
+      if (
+        !window.matchMedia("(width < 40rem)").matches ||
+        viewport.scale !== 1
+      ) {
+        section.style.removeProperty("--keyboard-overlap");
+        return;
+      }
+      const bottom = viewport.offsetTop + viewport.height;
+      const overlap = Math.max(
+        0,
+        section.getBoundingClientRect().bottom - bottom,
+      );
+      section.style.setProperty("--keyboard-overlap", `${overlap}px`);
+    };
+    updateOverlap();
+    viewport.addEventListener("resize", updateOverlap);
+    viewport.addEventListener("scroll", updateOverlap);
+    return () => {
+      viewport.removeEventListener("resize", updateOverlap);
+      viewport.removeEventListener("scroll", updateOverlap);
+    };
+  }, []);
 
   useEffect(() => {
     // saveChat accepts only complete exchanges, excluding pending/failed messages.
@@ -255,36 +299,46 @@ function AssistantConversation({ accountId }: { accountId: string }) {
 
   return (
     <section
+      ref={assistantRef}
       aria-label="AI Assistant"
-      className="docvia-assistant flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden sm:gap-4"
+      className="docvia-assistant flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden max-sm:pb-[var(--keyboard-overlap,0px)] sm:gap-4"
     >
       {messages.length === 0 ? (
         <div className="assistant-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-1 sm:px-6">
-          <div className="mx-auto flex min-h-full max-w-5xl flex-col items-center justify-center py-2 text-center">
-            <span className="mb-3 flex size-16 shrink-0 items-center justify-center rounded-full bg-accent sm:size-20">
+          <div
+            lang="de"
+            className="mx-auto flex min-h-full max-w-5xl flex-col items-center justify-center py-2 text-center"
+          >
+            <span className="mb-2 flex size-12 shrink-0 items-center justify-center rounded-full bg-accent sm:mb-3 sm:size-20">
               <Sparkles
                 aria-hidden="true"
-                className="size-8 text-primary sm:size-10"
+                className="size-6 text-primary sm:size-10"
                 strokeWidth={1.5}
               />
             </span>
-            <h2>Hello! I&apos;m your Docvia AI Assistant</h2>
-            <p className="mt-2 text-sm text-muted-foreground sm:text-base">
-              You can ask me questions like:
+            <h2 className="max-sm:text-lg max-sm:leading-snug max-sm:text-balance">
+              Hallo! Ich bin dein Docvia KI-Assistent.
+            </h2>
+            <p className="mt-1.5 text-[13px] text-muted-foreground max-sm:leading-snug sm:mt-2 sm:text-base">
+              Ich spreche Deutsch und Englisch und helfe dir bei der Arztsuche
+              und Terminbuchung.
             </p>
-            <div className="mt-5 grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {suggestions.map(({ icon: Icon, text }) => (
+            <p className="mt-1 text-[13px] text-muted-foreground max-sm:leading-snug sm:mt-2 sm:text-base">
+              Du kannst mir zum Beispiel folgende Fragen stellen:
+            </p>
+            <div className="mt-3 grid w-full grid-cols-1 gap-2 sm:mt-5 sm:grid-cols-2 sm:gap-3">
+              {suggestions.map(({ icon: Icon, text, message }) => (
                 <Button
                   key={text}
                   type="button"
                   variant="outline"
-                  onClick={() => void sendMessage(text)}
+                  onClick={() => void sendMessage(message)}
                   disabled={isBusy}
-                  className="h-auto min-h-14 justify-start gap-3 rounded-xl border-border/60 bg-card px-4 py-3 text-left text-sm font-normal whitespace-normal text-muted-foreground hover:bg-accent"
+                  className="h-auto min-h-11 justify-start gap-2 rounded-xl border-border/60 bg-card px-3 py-2 text-left text-[13px] font-normal whitespace-normal text-muted-foreground hover:bg-accent sm:min-h-14 sm:gap-3 sm:px-4 sm:py-3 sm:text-sm"
                 >
                   <Icon
                     aria-hidden="true"
-                    className="size-5"
+                    className="size-4 sm:size-5"
                     strokeWidth={1.6}
                   />
                   <span>{text}</span>
@@ -473,13 +527,13 @@ function AssistantConversation({ accountId }: { accountId: string }) {
       )}
 
       <form
-        className="mx-auto w-full max-w-6xl shrink-0 px-1 pb-1 sm:px-6 lg:px-10"
+        className="mx-auto w-full max-w-6xl shrink-0 pb-1 sm:px-6 lg:px-10"
         onSubmit={(event) => {
           event.preventDefault();
           void sendMessage(draft);
         }}
       >
-        <div className="flex items-center gap-2 sm:gap-4">
+        <div className="flex items-center gap-0.5 sm:gap-4">
           <Button
             type="button"
             size="icon"
@@ -499,9 +553,9 @@ function AssistantConversation({ accountId }: { accountId: string }) {
               setDraft("");
               inputRef.current?.focus({ preventScroll: true });
             }}
-            className="size-11 rounded-full sm:size-11"
+            className="size-11 rounded-full max-sm:border-[3px]"
           >
-            <Broom aria-hidden="true" className="size-5 sm:size-5" />
+            <Broom aria-hidden="true" className="size-4 sm:size-5" />
           </Button>
           <label htmlFor="assistant-message" className="sr-only">
             {de ? "Ihre Frage" : "Your question"}
@@ -517,7 +571,7 @@ function AssistantConversation({ accountId }: { accountId: string }) {
               de ? "Stellen Sie hier Ihre Frage…" : "Type your question here..."
             }
             aria-describedby="assistant-demo-notice"
-            className="max-h-24 min-h-11 min-w-0 resize-none rounded-3xl border-0 bg-card px-5 py-3 sm:min-h-12 sm:px-6"
+            className="max-h-24 min-h-11 min-w-0 resize-none rounded-3xl border-0 bg-card px-4 py-3 sm:min-h-12 sm:px-6"
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (
@@ -536,9 +590,9 @@ function AssistantConversation({ accountId }: { accountId: string }) {
             aria-label={de ? "Nachricht senden" : "Send message"}
             title={de ? "Nachricht senden" : "Send message"}
             disabled={isBusy || !draft.trim()}
-            className="size-11 rounded-full sm:size-11"
+            className="size-11 rounded-full max-sm:border-[3px]"
           >
-            <Send aria-hidden="true" className="size-5 sm:size-5" />
+            <Send aria-hidden="true" className="size-4 sm:size-5" />
           </Button>
         </div>
         <p

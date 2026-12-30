@@ -22,7 +22,7 @@ def require_chat_caller(
     token: Annotated[str | None, Header(alias="X-Docvia-Service-Token")] = None,
 ) -> None:
     settings = Settings()
-    if settings.environment != "development":
+    if settings.environment not in ("development", "production"):
         raise HTTPException(status_code=404, detail="Not found.")
     expected = settings.chat_service_token
     if not expected or not expected.get_secret_value().strip():
