@@ -2,8 +2,8 @@
 
 import asyncio
 import json
-import logging
 import re
+from functools import cache
 from typing import Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -13,8 +13,6 @@ from app.config import Settings
 from app.langgraph_llm_service import create_scope_classifier
 from app.schemas import ChatRequest
 from app.conversation_dates import is_date_followup
-
-logger = logging.getLogger(__name__)
 
 SCOPE_REDIRECT = (
     "I can help with Docvia, finding doctors, healthcare navigation and appointments. "
@@ -83,26 +81,28 @@ Classify in any language (including English/German). Return only the structured 
 """
 
 
+@cache
+def get_scope_classifier():
+    """Share only the stateless classifier. Each invocation supplies its own history."""
+    return create_scope_classifier(Settings())
+
+
 async def classify_scope(request: ChatRequest) -> ScopeDecision:
-    try:
-        async with asyncio.timeout(8):
-            classifier = create_scope_classifier(Settings())
-            result = await classifier.ainvoke([
-                SystemMessage(content=SCOPE_PROMPT),
-                HumanMessage(content=json.dumps({
-                    "history": [item.model_dump() for item in request.history[-12:]],
-                    "current_message": request.message,
-                }, ensure_ascii=False)),
-            ])
-            decision = ScopeDecision.model_validate(result)
-            # A date-only continuation of a medical request is not a new topic.
-            # Classification failures still fail closed in the exception handler.
-            if (request.message.strip().casefold() in SUGGESTED_QUESTIONS
-                or is_date_followup(request.message, request.history)
-                or (decision.classification == "uncertain" and is_short_medical_followup(request))):
-                return ScopeDecision(classification="in_scope")
-            return decision
-    except Exception as error:
-        # No prompts, history, provider payloads, exception text or credentials.
-        logger.warning("Scope classification failed: category=%s", type(error).__name__)
-        return ScopeDecision(classification="uncertain")
+    classifier = get_scope_classifier()
+    messages = [
+        SystemMessage(content=SCOPE_PROMPT),
+        HumanMessage(content=json.dumps({
+            "history": [item.model_dump() for item in request.history[-12:]],
+            "current_message": request.message,
+        }, ensure_ascii=False)),
+    ]
+    # Technical failures propagate to respond()'s safe service-error handler.
+    async with asyncio.timeout(8):
+        result = await classifier.ainvoke(messages)
+    decision = ScopeDecision.model_validate(result)
+    # A date-only continuation of a medical request is not a new topic.
+    if (request.message.strip().casefold() in SUGGESTED_QUESTIONS
+        or is_date_followup(request.message, request.history)
+        or (decision.classification == "uncertain" and is_short_medical_followup(request))):
+        return ScopeDecision(classification="in_scope")
+    return decision

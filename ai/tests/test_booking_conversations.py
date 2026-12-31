@@ -39,11 +39,10 @@ def isolate_external_calls(monkeypatch):
         side_effect=AssertionError("No network requests allowed"),
     ))
     monkeypatch.setattr(chatbot, "Settings", lambda: None)
-    monkeypatch.setattr(scope_guard, "Settings", lambda: None)
     monkeypatch.setattr(chatbot, "create_chat_agent", Mock(
         side_effect=AssertionError("Agent must be explicitly mocked"),
     ))
-    monkeypatch.setattr(scope_guard, "create_scope_classifier", Mock(
+    monkeypatch.setattr(scope_guard, "get_scope_classifier", Mock(
         side_effect=AssertionError("Classifier must be explicitly mocked"),
     ))
     booking_token = booking_messages.set(())
@@ -318,8 +317,8 @@ def test_berlin_wall_time_matches_exact_utc_slot(date, utc_start, local, service
 def test_scope_followups_receive_conversation_context(monkeypatch, message, label):
     # Labels are scripted. Only context delivery and deterministic fallback are tested.
     invoke = AsyncMock(return_value={"classification": label})
-    monkeypatch.setattr(scope_guard, "create_scope_classifier",
-                        lambda settings: SimpleNamespace(ainvoke=invoke))
+    monkeypatch.setattr(scope_guard, "get_scope_classifier",
+                        lambda: SimpleNamespace(ainvoke=invoke))
     request = ChatRequest(message=message, history=[
         {"role": "user", "content": INITIAL[1]},
         {"role": "assistant", "content": "Which appointment time would you prefer?"},

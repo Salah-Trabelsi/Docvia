@@ -14,9 +14,32 @@ from app.schemas import ChatRequest
 
 def mock_classifier(monkeypatch, *, result=None, error=None):
     invoke = AsyncMock(return_value=result, side_effect=error)
-    monkeypatch.setattr(scope_guard, "Settings", lambda: None)
-    monkeypatch.setattr(scope_guard, "create_scope_classifier", lambda settings: SimpleNamespace(ainvoke=invoke))
+    monkeypatch.setattr(scope_guard, "get_scope_classifier", lambda: SimpleNamespace(ainvoke=invoke))
     return invoke
+
+
+def test_startup_reuses_classifier_without_sharing_history(monkeypatch):
+    monkeypatch.setenv("DOCVIA_AI_BACKEND_API_BASE_URL", "https://backend.example.test/api")
+    monkeypatch.setenv("DOCVIA_AI_FRONTEND_ORIGIN", "https://frontend.example.test")
+    from app.main import app
+
+    invoke = AsyncMock(return_value={"classification": "in_scope"})
+    factory = Mock(return_value=SimpleNamespace(ainvoke=invoke))
+    monkeypatch.setattr(scope_guard, "create_scope_classifier", factory)
+
+    async def exercise():
+        async with app.router.lifespan_context(app):
+            factory.assert_called_once()
+            invoke.assert_not_awaited()
+            for message in ("Ich suche eine Orthopädin in Baden-Baden.", "Find a doctor"):
+                decision = await scope_guard.classify_scope(ChatRequest(message=message))
+                assert decision.classification == "in_scope"
+                payload = json.loads(invoke.await_args.args[0][1].content)
+                assert payload == {"current_message": message, "history": []}
+            factory.assert_called_once()
+            assert invoke.await_count == 2
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("message,label", [
@@ -84,15 +107,17 @@ def test_failures_and_invalid_output_fail_closed(monkeypatch, caplog, result, er
     mock_classifier(monkeypatch, result=result, error=error)
     factory = Mock(side_effect=AssertionError("Agent must not run"))
     monkeypatch.setattr(chatbot, "create_chat_agent", factory)
-    response = asyncio.run(chatbot.respond(ChatRequest(message="Find a doctor")))
-    assert response.message == scope_guard.SCOPE_REDIRECT
+    with pytest.raises(chatbot.ChatServiceError, match="temporarily unavailable"):
+        asyncio.run(chatbot.respond(ChatRequest(message="Ich suche eine Orthopädin in Baden-Baden.")))
+    assert "stage=scope_classification" in caplog.text
     assert "private data" not in caplog.text
     factory.assert_not_called()
 
 
 def test_classifier_initialization_failure_fails_closed(monkeypatch):
-    monkeypatch.setattr(scope_guard, "Settings", Mock(side_effect=ValueError("private configuration")))
+    monkeypatch.setattr(scope_guard, "get_scope_classifier", Mock(side_effect=ValueError("private configuration")))
     factory = Mock(side_effect=AssertionError("Agent must not run"))
     monkeypatch.setattr(chatbot, "create_chat_agent", factory)
-    assert asyncio.run(chatbot.respond(ChatRequest(message="Hello"))).message == scope_guard.SCOPE_REDIRECT
+    with pytest.raises(chatbot.ChatServiceError, match="temporarily unavailable"):
+        asyncio.run(chatbot.respond(ChatRequest(message="Hello")))
     factory.assert_not_called()
