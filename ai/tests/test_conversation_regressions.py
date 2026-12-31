@@ -40,8 +40,7 @@ def test_resolved_date_overrides_model_hallucinated_year(monkeypatch):
 
 def test_date_followup_retains_scope_without_allowing_unrelated_tasks(monkeypatch):
     classifier = AsyncMock(return_value={"classification": "out_of_scope"})
-    monkeypatch.setattr(scope_guard, "Settings", lambda: None)
-    monkeypatch.setattr(scope_guard, "create_scope_classifier", lambda settings: SimpleNamespace(ainvoke=classifier))
+    monkeypatch.setattr(scope_guard, "get_scope_classifier", lambda: SimpleNamespace(ainvoke=classifier))
     history = [{"role": "user", "content": "Find a doctor for an appointment in Offenburg"},
                {"role": "assistant", "content": "Which date would you prefer?"}]
     request = ChatRequest(message="Monday next week!", history=history)
@@ -50,7 +49,8 @@ def test_date_followup_retains_scope_without_allowing_unrelated_tasks(monkeypatc
         assert asyncio.run(scope_guard.classify_scope(ChatRequest(message=message, history=history))).classification == "out_of_scope"
     assert asyncio.run(scope_guard.classify_scope(ChatRequest(message="Monday next week!"))).classification == "out_of_scope"
     classifier.side_effect = TimeoutError("synthetic failure")
-    assert asyncio.run(scope_guard.classify_scope(request)).classification == "uncertain"
+    with pytest.raises(TimeoutError):
+        asyncio.run(scope_guard.classify_scope(request))
 
 
 def directory():
