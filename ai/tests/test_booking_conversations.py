@@ -11,10 +11,12 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from app import chatbot, scope_guard
+from app import chatbot, scope_guard, tools
 from app.availability_schemas import AvailabilityRequest, DayAvailability
 from app.booking_schemas import BookingDoctor, PrepareBookingRequest
-from app.conversation_dates import booking_messages, booking_selection, resolve_relative_date, turn_date
+from app.conversation_dates import (
+    booking_messages, booking_selection, resolve_relative_date, resolve_turn_date, turn_date,
+)
 from app.schemas import ChatRequest
 from app.scope_guard import ScopeDecision
 from app.services.booking_proposal_service import prepare_booking
@@ -24,6 +26,7 @@ from app.services.docvia_api_service import DocviaApiService
 
 NOW = datetime(2026, 10, 25, 12, tzinfo=ZoneInfo("Europe/Berlin"))
 DECEMBER_NOW = datetime(2026, 12, 29, 12, tzinfo=ZoneInfo("Europe/Berlin"))
+YEAR_END = datetime(2026, 12, 31, 12, tzinfo=ZoneInfo("Europe/Berlin"))
 DATE = "2026-10-27"
 START = "2026-10-27T09:30:00.000Z"
 END = "2026-10-27T10:00:00.000Z"
@@ -76,11 +79,13 @@ def service(doctors):
 
     async def availability(slug, date):
         assert slug in by_slug
-        assert date in {DATE, "2026-10-28", "2026-12-30", "2027-06-15"}
+        assert date in {DATE, "2026-10-28", "2026-12-30", "2027-01-06", "2028-01-06", "2027-06-15"}
         # Explicit UTC fixtures independently encode CET and CEST expectations.
         times = [("08:00", "08:30"), ("09:30", "10:00")]
         if date == "2027-06-15":
             times = [("07:00", "07:30"), ("08:30", "09:00")]
+        if date in {"2027-01-06", "2028-01-06"}:
+            times = [("13:30", "14:00")]
         if date == "2026-12-30":
             times = [("07:30", "08:00"), ("09:00", "09:30"), ("10:30", "11:00"),
                      ("11:30", "12:00"), ("12:30", "13:00")]
@@ -445,6 +450,63 @@ def test_conflicting_german_dates_require_clarification_before_availability(date
     assert "weekday must match" in result.message
     assert "availability has not been determined" in result.message
     assert "YYYY-MM-DD" not in result.message
+    service.get_availability.assert_not_awaited()
+
+
+@pytest.mark.parametrize("reference,phrase,expected", [
+    (YEAR_END, "Mittwoch, 06. Januar", "2027-01-06"),
+    (YEAR_END, "6. Januar 2027", "2027-01-06"),
+    (YEAR_END, "January 6", "2027-01-06"),
+    (datetime(2027, 1, 1, 12, tzinfo=ZoneInfo("Europe/Berlin")), "6. Januar", "2027-01-06"),
+    (datetime(2027, 1, 10, 12, tzinfo=ZoneInfo("Europe/Berlin")), "6. Januar", "2028-01-06"),
+])
+def test_january_selection_keeps_berlin_year(reference, phrase, expected, doctors, service):
+    messages = [("user", f"Hat Dr. Julia Neumann am {phrase}, noch freie Termine?")]
+    assert resolve_turn_date(messages, reference) == expected
+    messages.extend([
+        ("assistant", "Dr. Julia Neumann hat freie Termine."),
+        ("user", "Ich würde gerne um 14:30 Uhr kommen. Geht das?"),
+    ])
+    assert resolve_turn_date(messages, reference) == expected
+    assert booking_selection(messages, doctors, reference) == ("julia-neumann", expected, "14:30")
+    result = propose(messages, service, now=reference)
+    service.get_availability.assert_awaited_once_with("julia-neumann", expected)
+    assert result.status == "pending_confirmation"
+    assert result.proposal.berlin_start == "14:30 CET"
+    assert result.proposal.startAt == f"{expected}T13:30:00.000Z"
+
+
+def test_time_followup_overrides_previous_year_in_availability_call(monkeypatch, service):
+    messages = [
+        ("user", "Hat Dr. Julia Neumann am Mittwoch, 06. Januar, noch freie Termine?"),
+        ("assistant", "Es gibt 12 freie Termine."),
+        ("user", "Ich würde gerne um 14:30 Uhr kommen. Geht das?"),
+    ]
+
+    async def lookup(request):
+        return await check_availability(request, service=service, now=YEAR_END)
+
+    monkeypatch.setattr(tools, "get_availability", lookup)
+    turn_date.set(resolve_turn_date(messages, YEAR_END))
+    asyncio.run(tools.check_availability.ainvoke({"doctor_slug": "julia-neumann", "date": "2026-01-06"}))
+    service.get_availability.assert_awaited_once_with("julia-neumann", "2027-01-06")
+
+
+def test_explicit_past_january_is_never_rolled_forward(service):
+    now = datetime(2027, 1, 10, 12, tzinfo=ZoneInfo("Europe/Berlin"))
+    messages = [("user", "Book Dr. Julia Neumann on January 6, 2027 at 2:30 PM.")]
+    assert resolve_turn_date(messages, now) == "2027-01-06"
+    result = propose(messages, service, now=now)
+    service.get_availability.assert_awaited_once_with("julia-neumann", "2027-01-06")
+    assert result.proposal is None
+
+
+def test_january_rollover_does_not_guess_a_conflicting_weekday(service):
+    messages = [("user", "Dr. Julia Neumann am Dienstag, 6. Januar um 14:30 Uhr.")]
+    assert resolve_turn_date(messages, YEAR_END) is None
+    result = propose(messages, service, now=YEAR_END)
+    assert result.proposal is None
+    assert "Clarification required" in result.message
     service.get_availability.assert_not_awaited()
 
 

@@ -58,6 +58,16 @@ def is_date_followup(message: str, history) -> bool:
     ) for item in history[-8:])
 
 
+def resolve_turn_date(messages, now: datetime | None = None) -> str | None:
+    """Use the booking calendar rules for availability, without selecting a doctor."""
+    now = now or datetime.now(BERLIN)
+    _, date, clock = booking_selection(messages[-1:], (), now)
+    if clock and not date:
+        # A time selection can refer to a date in an earlier patient message.
+        _, date, _ = booking_selection(messages, (), now)
+    return date
+
+
 def booking_selection(messages, doctors, now):
     """Recover explicit choices only; unknown/ambiguous choices require clarification.
 
@@ -107,7 +117,15 @@ def booking_selection(messages, doctors, now):
             explicit_doctor = True
         dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", text)
         yearless = False
-        for day, month, year in re.findall(r"(?<!\d\.)\b(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?\b(?!\.\d)", text):
+        calendar_dates = re.findall(r"(?<!\d\.)\b(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?\b(?!\.\d)", text)
+        for month, day, year in re.findall(
+            rf"\b({month_pattern})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b"
+            r"(?!:\d|\s*(?:am|pm|uhr)\b)(?:,?\s+(\d{4})\b)?", text,
+        ):
+            calendar_dates.append((day, months[month], year))
+        for day, month, year in re.findall(rf"\b(\d{{1,2}})(?:st|nd|rd|th|\.)?\s+({month_pattern})\b(?:[,]?\s+(\d{{4}})\b)?", text):
+            calendar_dates.append((day, months[month], year))
+        for day, month, year in calendar_dates:
             if not year:
                 yearless = True
                 # Choose the next occurrence before checking weekday and relative hints.
@@ -116,11 +134,6 @@ def booking_selection(messages, doctors, now):
                 ):
                     year = str(today.year + 1)
             dates.append(f"{year or today.year}-{int(month):02d}-{int(day):02d}")
-        for month, day, year in re.findall(rf"\b({month_pattern})\s+(\d{{1,2}})(?:st|nd|rd|th)?[,]?\s+(\d{{4}})\b", text):
-            dates.append(f"{year}-{months[month]:02d}-{int(day):02d}")
-        for day, month, year in re.findall(rf"\b(\d{{1,2}})(?:st|nd|rd|th|\.)?\s+({month_pattern})\b(?:[,]?\s+(\d{{4}})\b)?", text):
-            yearless = yearless or not year
-            dates.append(f"{year or today.year}-{months[month]:02d}-{int(day):02d}")
         mentions_date = bool(dates or DATE_PATTERN.search(text) or re.search(rf"\b({month_pattern}|week|woche)\b|\b\d{{1,2}}[./]\d{{1,2}}", text))
         if mentions_date:
             explicit_hint = re.search(rf"\b({month_pattern})\b|\b\d{{1,2}}[./]\d{{1,2}}", text)
