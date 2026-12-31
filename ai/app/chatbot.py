@@ -12,7 +12,7 @@ from app.availability_schemas import AvailabilityResult
 from app.booking_schemas import BookingPreparation
 from app.scope_guard import classify_scope, SCOPE_REDIRECT
 from app.services.docvia_api_service import DoctorBackendError
-from app.conversation_dates import booking_messages, resolve_relative_date, turn_date
+from app.conversation_dates import booking_messages, resolve_turn_date, turn_date
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +29,11 @@ async def respond(request: ChatRequest) -> ChatResponse:
     ]
     messages.append(HumanMessage(content=request.message))
     stage = "initialization"
-    date_token = turn_date.set(resolve_relative_date(request.message))
-    booking_token = booking_messages.set(tuple(
+    conversation = tuple(
         (item.role, item.content) for item in request.history
-    ) + (("user", request.message),))
+    ) + (("user", request.message),)
+    date_token = turn_date.set(resolve_turn_date(conversation))
+    booking_token = booking_messages.set(conversation)
     try:
         async with asyncio.timeout(60):
             stage = "scope_classification"
